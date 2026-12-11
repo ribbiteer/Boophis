@@ -28,6 +28,9 @@ import app.boophis.model.PlayerController
 import app.boophis.model.PlayerState
 import app.boophis.model.TrackInfo
 import app.boophis.model.TrackType
+import app.boophis.model.StreamLimit
+import app.boophis.model.StreamQuality
+import app.boophis.model.Transcode
 import app.boophis.model.WatchStateStore
 import app.boophis.model.rules.ResumePolicy
 import app.boophis.model.rules.TrackSelection
@@ -58,11 +61,15 @@ class BoophisPlayer(
     private val library: MediaLibrary,
     private val watch: WatchStateStore,
     private val scope: CoroutineScope,
+    /** Jellyfin streaming data level (null: always original quality). */
+    private val streamQuality: StateFlow<StreamQuality>? = null,
 ) : PlayerController {
 
     private val appContext = context.applicationContext
     val exoPlayer: ExoPlayer = PlayerEngine.create(appContext)
     private val prefs = appContext.getSharedPreferences("boophis_player", Context.MODE_PRIVATE)
+    /** Server artwork for the media session, kept so replays and offline plays need no download. */
+    private val artCache = File(appContext.cacheDir, "session_art")
 
     private val _state = MutableStateFlow(PlayerState())
     override val state: StateFlow<PlayerState> = _state.asStateFlow()
@@ -75,13 +82,18 @@ class BoophisPlayer(
     private var countdownJob: Job? = null
     private var openWatchdog: Job? = null
     private var lastSaveAt = 0L
+    /** The server conversion playing now, if direct play of [current] failed. */
+    private var transcode: Transcode.Stream? = null
+    /** A conversion was already asked for [current] (once per item). */
+    private var transcodeTried = false
 
     init {
+        DataMeter.init(appContext)
         exoPlayer.volume = prefs.getFloat(KEY_VOLUME, 1f)
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 publish()
-                if (isPlaying) startTicker() else saveProgress(force = true)
+                if (isPlaying) startTicker() else { saveProgress(force = true); DataMeter.flush() }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -96,10 +108,7 @@ class BoophisPlayer(
                 }
             }
 
-            override fun onPlayerError(error: PlaybackException) {
-                Log.e(TAG, "playback error", error)
-                _state.update { it.copy(error = describe(error), isPlaying = false, isBuffering = false) }
-            }
+            override fun onPlayerError(error: PlaybackException) = handleError(error)
 
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 publish()
@@ -109,6 +118,33 @@ class BoophisPlayer(
                 prefs.edit().putFloat(KEY_VOLUME, volume).apply()
             }
         })
+    }
+
+    private fun handleError(error: PlaybackException) {
+        Log.e(TAG, "playback error", error)
+        val item = current
+        if (item != null && TranscodeFallback.shouldRetry(error.errorCode, item.file.isRemote || item.file.serverBacked, transcode != null, transcodeTried)) {
+            // No error screen: keep "buffering" while the server starts converting.
+            transcodeTried = true
+            val at = exoPlayer.currentPosition.coerceAtLeast(0)
+            Log.i(TAG, "direct play failed (${error.errorCodeName}); asking the server to convert ${item.ref} from ${at}ms")
+            openWatchdog?.cancel()
+            _state.update { it.copy(error = null, isBuffering = true, isPlaying = false) }
+            loadJob?.cancel()
+            loadJob = scope.launch { playTranscoded(item, at) }
+            return
+        }
+        val msg = if (transcode != null) "The server's converted stream failed (${error.errorCodeName})." else describe(error)
+        _state.update { it.copy(error = msg, isPlaying = false, isBuffering = false) }
+    }
+
+    /**
+     * Debug builds only (adb hook): behaves as if the decoder had just failed with
+     * NO_EXCEEDS_CAPABILITIES, to test the server-conversion fallback on phones that decode everything.
+     */
+    fun debugSimulateDecoderError() {
+        exoPlayer.stop()
+        handleError(PlaybackException("simulated decoder failure", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES))
     }
 
     // ---- PlayerController ----
@@ -196,6 +232,7 @@ class BoophisPlayer(
         loadJob?.cancel()
         cancelCountdown()
         saveProgress(force = true)
+        endTranscode()
         tickJob?.cancel()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
@@ -208,6 +245,7 @@ class BoophisPlayer(
     fun pauseAndSave() {
         exoPlayer.pause()
         saveProgress(force = true)
+        DataMeter.flush()
     }
 
     /** Has an item loaded (playing or paused). */
@@ -215,14 +253,40 @@ class BoophisPlayer(
 
     // ---- internals ----
 
-    private suspend fun load(item: Playable, fromStart: Boolean) {
+    /**
+     * Plays [item]: directly, or through the server's conversion [via] (then from [startAt], the
+     * position where direct play failed). Any other load ends a conversion still running.
+     */
+    private suspend fun load(item: Playable, fromStart: Boolean, requested: Transcode.Stream? = null, startAt: Long? = null) {
+        endTranscode()
+        var via = requested
+        val limit = streamQuality?.value?.limit
+        if (via == null && item.file.isRemote && limit != null) {
+            // Data saver: the server sends the original only if it already fits the limit.
+            when (val t = library.transcode(item.ref, limit, allowDirect = true)) {
+                is Transcode.Stream -> via = t
+                Transcode.Direct, Transcode.None -> Unit
+                is Transcode.Refused -> {
+                    // Don't quietly stream full quality on a data plan.
+                    current = item
+                    nextEpisode = null
+                    _state.value = PlayerState(item = item, error = t.message)
+                    return
+                }
+            }
+        }
         current = item
+        transcode = via
+        if (requested == null) transcodeTried = false
         tracksApplied = false
         nextEpisode = (item as? Episode)?.let { library.nextEpisodeAfter(it.id) }
-        val file = File(item.file.path)
+        val remote = item.file.isRemote
+        if (remote) PlayerEngine.http.setDefaultRequestProperties(via?.httpHeaders ?: item.file.httpHeaders)
+        fun uriOf(path: String): Uri = if (path.startsWith("http://") || path.startsWith("https://")) Uri.parse(path) else Uri.fromFile(File(path))
         val subs = item.file.tracks.filter { it.type == TrackType.SUBTITLE && it.externalPath != null }.mapNotNull { t ->
-            val mime = subtitleMime(t.externalPath!!) ?: return@mapNotNull null
-            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(File(t.externalPath)))
+            val ext = t.externalPath!!
+            val mime = subtitleMime(ext) ?: return@mapNotNull null
+            MediaItem.SubtitleConfiguration.Builder(uriOf(ext))
                 .setMimeType(mime)
                 .setLanguage(t.language)
                 .setLabel(t.label)
@@ -232,9 +296,10 @@ class BoophisPlayer(
                 .setRoleFlags(if (t.isHearingImpaired) C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND else 0)
                 .build()
         }
-        val art = withContext(Dispatchers.IO) { artworkJpeg(item.artwork.thumb ?: item.artwork.poster) }
+        val art = withContext(Dispatchers.IO) { artworkJpeg(item.artwork.thumb ?: item.artwork.poster, artCache) }
         val mediaItem = MediaItem.Builder()
-            .setUri(Uri.fromFile(file))
+            .setUri(uriOf(via?.url ?: item.file.path))
+            .apply { if (via != null) setMimeType(MimeTypes.APPLICATION_M3U8) }
             .setMediaId("${item.ref.kind}:${item.ref.id}")
             .setSubtitleConfigurations(subs)
             .setMediaMetadata(
@@ -245,9 +310,15 @@ class BoophisPlayer(
                     .build(),
             )
             .build()
-        // Re-read watch state: the library item may be stale relative to the last save.
-        val fresh = withContext(NonCancellable) { library.playable(item.ref) } ?: item
-        val start = if (fromStart) null else ResumePolicy.resumePosition(fresh.watch)
+        val start = if (startAt != null) {
+            startAt.takeIf { it > 0 }
+        } else if (fromStart) {
+            null
+        } else {
+            // Re-read watch state: the library item may be stale relative to the last save.
+            val fresh = withContext(NonCancellable) { library.playable(item.ref) } ?: item
+            ResumePolicy.resumePosition(fresh.watch)
+        }
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
             .clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -260,14 +331,43 @@ class BoophisPlayer(
         // A file that never yields tracks (unsupported/odd container) must not hang the player forever.
         openWatchdog?.cancel()
         openWatchdog = scope.launch {
-            delay(OPEN_TIMEOUT_MS)
+            val timeout = if (remote) REMOTE_OPEN_TIMEOUT_MS else OPEN_TIMEOUT_MS
+            delay(timeout)
             if (current?.ref == item.ref && !tracksApplied && _state.value.error == null) {
-                Log.w(TAG, "no tracks after ${OPEN_TIMEOUT_MS}ms: ${item.file.path}")
+                Log.w(TAG, "no tracks after ${timeout}ms: ${if (remote) "remote ${item.ref}" else item.file.path}")
                 exoPlayer.stop()
-                _state.update { it.copy(error = "Couldn't open this video (unsupported file layout).", isBuffering = false, isPlaying = false) }
+                val msg = when {
+                    via != null -> "The server is too slow converting this video right now."
+                    remote -> "The server is too slow to start this video right now."
+                    else -> "Couldn't open this video (unsupported file layout)."
+                }
+                _state.update { it.copy(error = msg, isBuffering = false, isPlaying = false) }
             }
         }
-        Log.i(TAG, "load ${item.ref} start=$start next=${nextEpisode?.code}")
+        Log.i(TAG, "load ${item.ref} start=$start next=${nextEpisode?.code}${if (via != null) " (server conversion)" else ""}")
+    }
+
+    /** Direct play of [item] hit a decoder error: play the server's H.264/AAC conversion instead. */
+    private suspend fun playTranscoded(item: Playable, atMs: Long) {
+        val t = library.transcode(item.ref, streamQuality?.value?.limit ?: StreamLimit.FALLBACK, allowDirect = false)
+        if (current?.ref != item.ref) {
+            if (t is Transcode.Stream) withContext(NonCancellable) { library.stopTranscode(item.ref, t, atMs) }
+            return
+        }
+        when (t) {
+            is Transcode.Stream -> load(item, fromStart = false, requested = t, startAt = atMs)
+            is Transcode.Refused -> _state.update { it.copy(error = t.message, isBuffering = false, isPlaying = false) }
+            Transcode.Direct, Transcode.None -> _state.update { it.copy(error = "This phone can't decode this video format.", isBuffering = false, isPlaying = false) }
+        }
+    }
+
+    /** Lets the server stop converting (playback moved on or stopped). */
+    private fun endTranscode() {
+        val t = transcode ?: return
+        val item = current ?: return
+        transcode = null
+        val pos = exoPlayer.currentPosition.coerceAtLeast(0)
+        scope.launch { withContext(NonCancellable) { library.stopTranscode(item.ref, t, pos) } }
     }
 
     private fun applyAutoTracks(tracks: Tracks) {
@@ -393,6 +493,9 @@ class BoophisPlayer(
         PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "Boophis can't read this file. Allow All files access."
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> "This phone can't decode this video format."
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Can't reach the Jellyfin server. Check the connection."
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The server refused this video. Try signing in again."
         else -> "Playback failed (${e.errorCodeName})."
     }
 
@@ -406,28 +509,55 @@ class BoophisPlayer(
         private const val KEY_VOLUME = "volume"
         const val AUTO_NEXT_SECONDS = 10
         private const val OPEN_TIMEOUT_MS = 20_000L
+        private const val REMOTE_OPEN_TIMEOUT_MS = 45_000L
         private const val SAVE_INTERVAL_MS = 10_000L
         private const val ARTWORK_MAX_PX = 512
+        private const val ART_CACHE_FILES = 300
 
         /**
          * The session's artwork as JPEG bytes, at most [ARTWORK_MAX_PX] on the long side. Android
          * Auto's dashboard card and the lock screen run in other apps, which can't open a file://
          * path inside Boophis's private storage, so the session carries the picture itself.
          */
-        internal fun artworkJpeg(path: String?): ByteArray? {
+        internal fun artworkJpeg(path: String?, cache: File? = null): ByteArray? {
             if (path == null) return null
-            return runCatching { scaledJpeg(path) }.onFailure { Log.w(TAG, "artwork $path", it) }.getOrNull()
+            val remote = path.startsWith("http://") || path.startsWith("https://")
+            val cached = if (remote && cache != null) File(cache, sha1(path) + ".jpg") else null
+            cached?.takeIf { it.isFile }?.let { f -> runCatching { return f.readBytes() } }
+            return runCatching { scaledJpeg(path) }
+                .onFailure { Log.w(TAG, "artwork ${if (remote) "(server)" else path}: ${it.message}") }
+                .getOrNull()
+                ?.also { bytes ->
+                    if (cached != null) runCatching {
+                        cache!!.mkdirs()
+                        trimCache(cache)
+                        cached.writeBytes(bytes)
+                    }
+                }
+        }
+
+        private fun sha1(s: String): String =
+            java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+        /** Keeps the newest [ART_CACHE_FILES] pictures (each ~30 KB). */
+        private fun trimCache(dir: File) {
+            val files = dir.listFiles() ?: return
+            if (files.size < ART_CACHE_FILES) return
+            files.sortedBy { it.lastModified() }.take(files.size - ART_CACHE_FILES + 1).forEach { it.delete() }
         }
 
         private fun scaledJpeg(path: String): ByteArray? {
+            val remote = path.startsWith("http://") || path.startsWith("https://")
+            val bytes = if (remote) fetch(path) ?: return null else null
+            fun decode(o: BitmapFactory.Options): Bitmap? =
+                if (bytes != null) BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o) else BitmapFactory.decodeFile(path, o)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
+            decode(bounds)
             val longSide = maxOf(bounds.outWidth, bounds.outHeight)
             if (longSide <= 0) return null
             var sample = 1
             while (longSide / (sample * 2) >= ARTWORK_MAX_PX) sample *= 2
-            val decoded = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
-                ?: return null
+            val decoded = decode(BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
             val scale = ARTWORK_MAX_PX.toFloat() / maxOf(decoded.width, decoded.height)
             val bitmap = if (scale < 1f) {
                 Bitmap.createScaledBitmap(decoded, (decoded.width * scale).roundToInt(), (decoded.height * scale).roundToInt(), true)
@@ -440,12 +570,24 @@ class BoophisPlayer(
             }
         }
 
+        /** Small artwork download for the media session (Jellyfin images need no auth). */
+        private fun fetch(url: String): ByteArray? {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            return try {
+                c.connectTimeout = 5_000
+                c.readTimeout = 8_000
+                if (c.responseCode !in 200..299) null else c.inputStream.use { it.readBytes() }
+            } finally {
+                c.disconnect()
+            }
+        }
+
         fun displayTitle(item: Playable): String = when (item) {
             is Episode -> "${item.code} · ${item.title}"
             else -> item.title
         }
 
-        private fun subtitleMime(path: String): String? = when (path.substringAfterLast('.').lowercase()) {
+        private fun subtitleMime(path: String): String? = when (path.substringBefore('?').substringAfterLast('.').lowercase()) {
             "srt" -> MimeTypes.APPLICATION_SUBRIP
             "ass", "ssa" -> MimeTypes.TEXT_SSA
             "vtt" -> MimeTypes.TEXT_VTT

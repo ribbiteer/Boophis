@@ -33,6 +33,7 @@ internal object CarCardPrefs {
     fun dismiss(ctx: Context) = prefs(ctx).edit().putBoolean(KEY, true).apply()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CarReadyCard(prompt: CarReadyPrompt?, modifier: Modifier = Modifier, dismissible: Boolean = true) {
     if (prompt == null || LocalLayoutMode.current.isCar) return
@@ -65,7 +66,13 @@ internal fun CarReadyCard(prompt: CarReadyPrompt?, modifier: Modifier = Modifier
                 color = BoophisColors.TextPrimary.copy(alpha = 0.75f),
             )
             Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // FlowRow: on a narrow phone "Not now" wraps under the button instead of being squeezed
+            // into a one-letter-wide column beside it.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 BoophisButton(
                     if (busy) "Preparing…" else "Make car-ready",
                     { if (!busy) prompt.start() },

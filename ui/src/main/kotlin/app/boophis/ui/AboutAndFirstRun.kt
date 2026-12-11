@@ -23,9 +23,8 @@ import app.boophis.model.ScanState
 
 private val licenses = listOf(
     "AndroidX, Jetpack Compose, Media3, Room, Car App Library" to "Apache-2.0",
-    "Coil" to "Apache-2.0",
-    "Jellyfin FFmpeg decoder" to "GPL-3.0",
-    "Fermata (input-bridge approach)" to "GPL-3.0",
+    "Coil, OkHttp, Okio" to "Apache-2.0",
+    "FFmpeg 6.0.1 (audio decoders)" to "LGPL-2.1-or-later · source: ffmpeg.org/releases",
     "Bricolage Grotesque, Atkinson Hyperlegible Next (fonts)" to "OFL-1.1",
 )
 
@@ -50,12 +49,12 @@ internal fun AboutScreen(actions: Actions, version: String) {
                     style = MaterialTheme.typography.headlineMedium.copy(brush = BoophisColors.AccentBrushH),
                 )
                 Text(
-                    "Your local videos, on your phone and in your car. No accounts, no network.",
+                    "Your videos, on your phone and in your car. Local files never leave the phone; Jellyfin is optional.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text("Version $version", style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "GPL-3.0-or-later", style = MaterialTheme.typography.bodyLarge,
+                    "GPL-3.0-or-later, with an additional permission (section 7) for the Android Auto SDK", style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

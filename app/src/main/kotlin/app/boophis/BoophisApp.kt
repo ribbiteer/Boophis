@@ -18,11 +18,13 @@ import app.boophis.car.CarAppHost
 import app.boophis.car.CarDebugConfig
 import app.boophis.car.CarEnv
 import app.boophis.library.BoophisLibrary
+import app.boophis.library.LibrarySources
 import app.boophis.model.Episode
 import app.boophis.model.LayoutMode
 import app.boophis.model.Movie
 import app.boophis.model.Route
 import app.boophis.model.ScanReason
+import app.boophis.model.SourceKind
 import app.boophis.player.BoophisPlayer
 import app.boophis.player.PlaybackService
 import app.boophis.player.PlaybackSession
@@ -44,7 +46,11 @@ import kotlinx.coroutines.launch
 class BoophisApp : Application(), CarAppHost {
     val appScope: CoroutineScope = MainScope()
 
+    /** The local (on-phone) library. */
     lateinit var library: BoophisLibrary
+        private set
+    /** What the UI and the player see: the active source (local or Jellyfin). */
+    lateinit var sources: LibrarySources
         private set
     lateinit var player: BoophisPlayer
         private set
@@ -59,13 +65,19 @@ class BoophisApp : Application(), CarAppHost {
 
     override fun onCreate() {
         super.onCreate()
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "dev"
         library = BoophisLibrary.create(this, appScope)
-        player = BoophisPlayer(this, library, library, appScope)
+        sources = LibrarySources(this, appScope, library, version)
+        player = BoophisPlayer(this, sources, sources, appScope, sources.streamQuality)
+        // Save and release whatever plays before the library underneath it changes.
+        sources.beforeSwitch = { player.stop() }
         carReady = CarReadyInstaller(this, appScope)
         uiDeps = BoophisUiDeps(
-            library, player, library, packageManager.getPackageInfo(packageName, 0).versionName ?: "dev",
-            carReady = carReady,
+            sources, player, sources, version, carReady = carReady, sources = sources,
+            streamedThisMonth = app.boophis.player.DataMeter.thisMonth,
         )
+        // With Jellyfin signed in, the app opens on the source picker.
+        if (sources.jellyfin.value != null) phoneNavigator.replaceAll(Route.Sources)
         val launch = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -100,7 +112,9 @@ class BoophisApp : Application(), CarAppHost {
     override fun onCarSessionStarted(env: CarEnv) {
         val nav = carNavigator(env)
         currentCarEnv = env
-        if (library.hasStorageAccess()) library.rescan(ScanReason.CAR_SESSION_START)
+        if (sources.active.value == SourceKind.JELLYFIN || library.hasStorageAccess()) {
+            sources.rescan(ScanReason.CAR_SESSION_START)
+        }
         carJob?.cancel()
         carJob = appScope.launch {
             env.homeRequests.collect {
@@ -109,18 +123,21 @@ class BoophisApp : Application(), CarAppHost {
             }
         }
         appScope.launch {
+            // Jellyfin signed in: the source picker is the root, the last used source's Home above it.
+            val picker = sources.jellyfin.value != null
+            val base = if (picker) arrayOf(Route.Sources, Route.Home) else arrayOf(Route.Home)
             if (player.state.value.isActive) {
-                nav.replaceAll(Route.Home, Route.Player)
+                nav.replaceAll(*base, Route.Player)
                 return@launch
             }
             // KICKOFF §6: open straight to the in-progress title's detail page, Resume focused. No auto-play.
-            when (val item = library.lastInProgress()) {
-                is Movie -> nav.replaceAll(Route.Home, Route.MovieDetail(item.id, focusResume = true))
+            when (val item = sources.lastInProgress()) {
+                is Movie -> nav.replaceAll(*base, Route.MovieDetail(item.id, focusResume = true))
                 is Episode -> nav.replaceAll(
-                    Route.Home,
+                    *base,
                     Route.ShowDetail(item.showId, focusEpisodeId = item.id, focusResume = true),
                 )
-                null -> Unit
+                null -> if (picker) nav.replaceAll(Route.Sources)
             }
             Log.i("BoophisApp", "car session start → ${nav.current}")
         }

@@ -172,6 +172,16 @@ class FakeLibrary(
         (moviesState.value + episodesState.value).filter { ResumePolicy.isInProgress(it.watch) }
             .maxByOrNull { it.watch.lastPlayedAt ?: 0 }
 
+    override fun episodes(): Flow<List<Episode>> = episodesState
+    override fun sections(): Flow<List<LibrarySection>> = combine(moviesState, showsState) { m, sh ->
+        listOf(
+            LibrarySection(LocalSections.MOVIES, "Movies", SectionKind.MOVIES, m.firstOrNull()?.artwork?.backdrop, m.size),
+            LibrarySection(LocalSections.SHOWS, "Shows", SectionKind.SHOWS, sh.firstOrNull()?.artwork?.backdrop, sh.size),
+        )
+    }
+    override fun sectionItems(sectionId: String): Flow<List<LibraryItem>> =
+        if (sectionId == LocalSections.SHOWS) showsState else moviesState
+
     fun updateWatch(ref: MediaRef, f: (WatchState) -> WatchState) {
         when (ref.kind) {
             MediaRef.Kind.MOVIE -> moviesState.update { l -> l.map { if (it.id == ref.id) it.copy(watch = f(it.watch)) else it } }

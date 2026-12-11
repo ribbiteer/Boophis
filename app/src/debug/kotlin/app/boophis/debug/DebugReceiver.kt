@@ -24,7 +24,7 @@ class DebugReceiver : BroadcastReceiver() {
     /**
      * adb shell am broadcast -a app.boophis.DEBUG_PLAY -p io.github.ribbiteer.boophis --es title "Paper Harbor" [--el seek 150000]
      *   [--es episode S01E01] [--ez car true]   (car=true also opens the car Player route)
-     *   --es cmd stop|pause|resume|seek  (with --el seek)
+     *   --es cmd stop|pause|resume|seek|faildecoder  (seek with --el seek)
      */
     /** adb shell am broadcast -a app.boophis.DEBUG_NAV -p io.github.ribbiteer.boophis --es route show|movie|movies|shows|about|folders|player|home [--es title "..."]
      *  Also drives an open CarPreviewActivity. */
@@ -72,6 +72,8 @@ class DebugReceiver : BroadcastReceiver() {
             "pause" -> { app.player.pause(); return }
             "resume" -> { app.player.resume(); return }
             "seek" -> { app.player.seekTo(seek); return }
+            // Jellyfin: pretend the decoder failed, so the server-conversion fallback runs.
+            "faildecoder" -> { app.player.debugSimulateDecoderError(); return }
         }
         val title = intent.getStringExtra("title") ?: return
         val code = intent.getStringExtra("episode")

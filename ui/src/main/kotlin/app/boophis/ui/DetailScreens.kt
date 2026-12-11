@@ -181,6 +181,7 @@ internal fun MovieDetailContent(
                         if (resume != null) {
                             BoophisButton("Play from start", { actions.play(movie.ref, fromStart = true) }, primary = false)
                         }
+                        if (!mode.isCar) actions.deps.library.downloads?.let { MovieDownloadButton(movie.ref, it) }
                     }
                     Plot(movie.plot, mode)
                     BoophisTextButton(
@@ -263,18 +264,26 @@ internal fun ShowDetailContent(detail: ShowDetail?, route: Route.ShowDetail, act
                             subtitle = "${target.code} · ${target.title}",
                         )
                     }
+                    val downloads = if (mode.isCar) null else actions.deps.library.downloads
+                    if (downloads != null) SeasonDownloadButton(episodes.map { it.ref }, downloads)
                     Plot(show.plot, mode)
                 },
             )
         }
         item {
             if (seasons.size > 1) {
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(horizontal = mode.gutter, vertical = 8.dp),
+                // One full-width scrolling row (like Jellyfin): a 13-season show no longer pushes the
+                // episodes five rows down. It opens scrolled to the selected season.
+                val start = seasons.indexOfFirst { it.number == seasonNumber }.coerceAtLeast(0)
+                val rowState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 1).coerceAtLeast(0))
+                androidx.compose.foundation.lazy.LazyRow(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    state = rowState,
+                    contentPadding = PaddingValues(horizontal = mode.gutter),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    seasons.forEach { s ->
+                    items(seasons.size, key = { seasons[it].number }) { i ->
+                        val s = seasons[i]
                         SeasonChip(
                             if (s.number == 0) "Specials" else "Season ${s.number}",
                             on = s.number == seasonNumber, mode = mode,
@@ -286,16 +295,25 @@ internal fun ShowDetailContent(detail: ShowDetail?, route: Route.ShowDetail, act
             }
         }
         itemsIndexed(episodes, key = { _, e -> e.id }) { i, e ->
+            val downloads = if (mode.isCar) null else actions.deps.library.downloads
             EpisodeRow(
                 e, e.id == focusEpisode?.id, mode,
                 Modifier.animateItem(fadeInSpec = tween(320, delayMillis = i.coerceAtMost(8) * 35)).entrance(4 + i),
+                trailing = downloads?.let { d -> { EpisodeDownloadIcon(e.ref, d) } },
             ) { actions.play(e.ref) }
         }
     }
 }
 
 @Composable
-private fun EpisodeRow(e: Episode, highlight: Boolean, mode: LayoutMode, modifier: Modifier, onClick: () -> Unit) {
+private fun EpisodeRow(
+    e: Episode,
+    highlight: Boolean,
+    mode: LayoutMode,
+    modifier: Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val progress = e.watch.progress.takeIf { ResumePolicy.hasResumePoint(e.watch) }
     Row(
         modifier.fillMaxWidth()
@@ -341,6 +359,7 @@ private fun EpisodeRow(e: Episode, highlight: Boolean, mode: LayoutMode, modifie
                     .shadow(8.dp, CircleShape, spotColor = BoophisColors.Accent),
             )
         }
+        trailing?.invoke()
     }
 }
 

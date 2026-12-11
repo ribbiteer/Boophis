@@ -54,6 +54,10 @@ internal fun <T> Flow<T>.collectOrNull(): State<T?> = collectAsState(initial = n
 
 internal val CardShape = RoundedCornerShape(14.dp)
 
+/** Coil data for an artwork path: http(s) URLs from a server load as-is, anything else is a local file. */
+internal fun artData(path: String): Any =
+    if (path.startsWith("http://") || path.startsWith("https://")) path else File(path)
+
 /** Local image with a gradient + title placeholder when there is no art. Real art fades in. */
 @Composable
 fun ArtImage(
@@ -90,7 +94,7 @@ fun ArtImage(
             }
         } else {
             val ctx = LocalContext.current
-            val request = remember(path) { ImageRequest.Builder(ctx).data(File(path)).crossfade(350).build() }
+            val request = remember(path) { ImageRequest.Builder(ctx).data(artData(path)).crossfade(350).build() }
             AsyncImage(request, null, Modifier.matchParentSize(), contentScale = contentScale)
         }
     }
@@ -110,6 +114,8 @@ internal fun BoophisButton(
     emphasized: Boolean = false,
     /** Optional second line (e.g. "S01E02 · Late Arrival"); keeps long labels readable on narrow car panes. */
     subtitle: String? = null,
+    /** Lines the subtitle may wrap to (a download failure's reason shouldn't be cut off). */
+    subtitleLines: Int = 1,
     /** Replaces [icon] with custom leading content (the hero's eye badge). */
     leading: (@Composable () -> Unit)? = null,
 ) {
@@ -180,7 +186,7 @@ internal fun BoophisButton(
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, style = label, color = content)
                         Text(
-                            subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            subtitle, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis,
                             style = label.copy(fontWeight = FontWeight.Normal), color = content.copy(alpha = 0.85f),
                         )
                     }
@@ -203,7 +209,7 @@ internal fun BoophisTextButton(text: String, onClick: () -> Unit, modifier: Modi
             Icon(icon, null, Modifier.size(if (mode.isCar) 32.dp else 20.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = MaterialTheme.typography.labelLarge)
+        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
     }
 }
 

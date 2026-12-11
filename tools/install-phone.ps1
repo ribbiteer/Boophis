@@ -6,7 +6,7 @@
 #   - the install was *requested by the stock Package Installer* (not com.android.shell).
 # `adb install` always records the shell as requester, so it can't satisfy the second rule.
 # KingInstaller (https://github.com/fcaronte/KingInstaller, already on the phone) routes the install
-# through the system installer with Play attribution — that's what Fermata uses too.
+# through the system installer with Play attribution.
 #
 # Usage (PowerShell, from the project folder):  .\tools\install-phone.ps1 [path\to.apk]
 # Then on the phone: KingInstaller > Select APK > boophis-0.1.0.apk > Install as king > Update.

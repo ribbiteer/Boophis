@@ -13,7 +13,7 @@ data class MediaRef(val kind: Kind, val id: Long) {
 }
 
 /**
- * Resolved artwork as absolute local file paths (null = none found).
+ * Resolved artwork as absolute local file paths, or http(s) URLs for a remote source (null = none found).
  * Resolution order is sidecar → embedded → cached frame grab; the consumer never needs to know which.
  */
 data class Artwork(
@@ -46,7 +46,10 @@ data class TrackInfo(
     val externalPath: String? = null,
 )
 
-/** One video file on disk. Size + mtime + path key the incremental rescan. */
+/**
+ * One video file on disk. Size + mtime + path key the incremental rescan.
+ * For a remote source [path] is an http(s) stream URL and [httpHeaders] carry its auth.
+ */
 data class MediaFile(
     val path: String,
     val sizeBytes: Long,
@@ -57,7 +60,15 @@ data class MediaFile(
     val videoCodec: String? = null,
     /** Embedded audio + subtitle tracks plus sidecar subtitles. */
     val tracks: List<TrackInfo> = emptyList(),
-)
+    val httpHeaders: Map<String, String> = emptyMap(),
+    /**
+     * The item lives on a server (Jellyfin), even when [path] is a downloaded copy on the phone:
+     * the server can still convert it if this phone can't decode the file.
+     */
+    val serverBacked: Boolean = false,
+) {
+    val isRemote: Boolean get() = path.startsWith("http://") || path.startsWith("https://")
+}
 
 /** Persisted watch progress. */
 data class WatchState(
@@ -195,4 +206,6 @@ data class HomeFeed(
     val showCount: Int = shows.size,
     /** True when the library has no movies and no shows at all (show the empty state). */
     val isLibraryEmpty: Boolean = movieCount == 0 && showCount == 0,
+    /** Server items saved on the phone (play without data), most recently downloaded first. */
+    val downloaded: List<Playable> = emptyList(),
 )

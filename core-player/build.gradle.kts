@@ -24,7 +24,10 @@ dependencies {
     api(libs.media3.exoplayer)
     api(libs.media3.session)
     implementation(libs.media3.ui)
-    implementation(libs.media3.ffmpeg)
+    // HLS for the Jellyfin server-conversion fallback (DefaultMediaSourceFactory finds it by reflection).
+    implementation(libs.media3.hls)
+    // FFmpeg audio fallback (AC3/EAC3/DTS/TrueHD); DefaultRenderersFactory loads it by reflection.
+    runtimeOnly(project(":ffmpeg-decoder"))
     implementation(libs.androidx.lifecycle.service)
     testImplementation(libs.junit)
 }

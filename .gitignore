@@ -14,7 +14,7 @@ captures/
 *.keystore
 keystore.properties
 
-# Reference checkout (Fermata) and scratch
+# Local reference checkouts and scratch
 ref/
 tmp/
 dist/

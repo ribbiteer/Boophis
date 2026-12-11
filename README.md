@@ -116,7 +116,7 @@ You need JDK 21 and the Android SDK (platform 37, build-tools 37). On Windows wi
 
 ```sh
 . tools/env.sh                   # finds JDK 21 under ~/.jdks and the SDK in %LOCALAPPDATA%
-bash tools/fetch-aauto.sh        # fetches Google's Android Auto SDK from Fermata's repository
+bash tools/add-aauto.sh <path>   # copies in Google's Android Auto SDK (aauto.aar, not included)
 ./gradlew assembleDebug
 ./gradlew :ui:testDebugUnitTest :core-model:test :core-library:testDebugUnitTest
 ```
@@ -133,7 +133,8 @@ be signed with the same key.
 |---|---|
 | `core-model` | Data classes, `MediaLibrary` / `PlayerController` contracts, automation rules (pure Kotlin, tested) |
 | `core-library` | Volume and folder scanning, NFO/name/artwork parsing, Room index and watch state |
-| `core-player` | Media3 ExoPlayer (+ Jellyfin FFmpeg audio decoder), resume/tracks/auto-next, MediaSession |
+| `core-player` | Media3 ExoPlayer, resume/tracks/auto-next, MediaSession |
+| `ffmpeg-decoder` | Media3's FFmpeg audio extension with LGPL-only FFmpeg 6.0.1 (AC3/EAC3/DTS/TrueHD fallback), built by `tools/build-ffmpeg-decoder.sh` |
 | `ui` | Compose screens shared by phone and car (`LayoutMode.Phone` / `Car`) |
 | `car` | Surface → VirtualDisplay → Presentation host for the car screen (plus an unregistered Car App Library route) |
 | `car-projection` | Android Auto entry point: legacy projection `CarActivity` (Google's SDK) |
@@ -162,5 +163,6 @@ consequence of using it. See sections 15 and 16 of the [GPL-3.0](LICENSE).
 
 ## License
 
-GPL-3.0-or-later. See [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for third-party code, the
-Fermata credit and the proprietary Android Auto SDK used for the car entry point.
+GPL-3.0-or-later, with a section 7 additional permission for linking Google's Android Auto SDK.
+See [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for third-party code and the
+proprietary Android Auto SDK used for the car entry point.

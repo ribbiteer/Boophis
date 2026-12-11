@@ -186,7 +186,7 @@ internal fun AmbientBackground(imagePath: String?, modifier: Modifier = Modifier
             val layer = Modifier.fillMaxSize().blur(28.dp).graphicsLayer { alpha = strength }
             if (path != null) {
                 val ctx = LocalContext.current
-                val req = remember(path) { ImageRequest.Builder(ctx).data(File(path)).size(96, 54).build() }
+                val req = remember(path) { ImageRequest.Builder(ctx).data(artData(path)).size(96, 54).build() }
                 AsyncImage(req, null, layer, contentScale = ContentScale.Crop, filterQuality = FilterQuality.High)
             }
             // No artwork: just the canopy glows below (the old amber backdrop image no longer fits).

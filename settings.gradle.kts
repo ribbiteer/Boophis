@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "boophis"
-include(":app", ":core-model", ":core-library", ":core-player", ":ui", ":car")
-// Android Auto entry point (legacy projection): needs Google's proprietary aauto.aar (tools/fetch-aauto.sh).
+include(":app", ":core-model", ":core-library", ":core-player", ":ffmpeg-decoder", ":ui", ":car")
+// Android Auto entry point (legacy projection): needs Google's proprietary aauto.aar (tools/add-aauto.sh).
 if (file("car-projection/libs/aauto.aar").exists()) include(":car-projection")

@@ -19,7 +19,8 @@ import java.io.RandomAccessFile
 
 /**
  * DataSource for local files that transparently applies [MatroskaLayoutFix] to MKVs whose Tracks
- * element sits after the clusters. Everything else is delegated to [DefaultDataSource].
+ * element sits after the clusters. Everything else (incl. http streams through [PlayerEngine.http])
+ * is delegated to [DefaultDataSource].
  */
 @OptIn(UnstableApi::class)
 class MkvFixingDataSource(context: Context) : DataSource {
@@ -28,7 +29,7 @@ class MkvFixingDataSource(context: Context) : DataSource {
         override fun createDataSource(): DataSource = MkvFixingDataSource(context.applicationContext)
     }
 
-    private val delegate = DefaultDataSource(context, /* allowCrossProtocolRedirects = */ false)
+    private val delegate = DefaultDataSource(context, PlayerEngine.http.createDataSource())
     private var file: RandomAccessFile? = null
     private var patch: MatroskaLayoutFix.Patch? = null
     private var uri: Uri? = null

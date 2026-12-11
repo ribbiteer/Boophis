@@ -333,6 +333,30 @@ class BoophisLibrary private constructor(
 
     override suspend fun lastInProgress(): Playable? = snap().first().home.continueWatching.firstOrNull()
 
+    override fun episodes(): Flow<List<Episode>> = snap().map { it.episodesById.values.toList() }.distinctUntilChanged()
+
+    override fun sections(): Flow<List<app.boophis.model.LibrarySection>> = snap().map { s ->
+        listOfNotNull(
+            s.movies.takeIf { it.isNotEmpty() }?.let {
+                app.boophis.model.LibrarySection(
+                    app.boophis.model.LocalSections.MOVIES, "Movies", app.boophis.model.SectionKind.MOVIES,
+                    it.firstNotNullOfOrNull { m -> m.artwork.backdrop }, it.size,
+                )
+            },
+            s.shows.takeIf { it.isNotEmpty() }?.let {
+                app.boophis.model.LibrarySection(
+                    app.boophis.model.LocalSections.SHOWS, "Shows", app.boophis.model.SectionKind.SHOWS,
+                    it.firstNotNullOfOrNull { sh -> sh.artwork.backdrop }, it.size,
+                )
+            },
+        )
+    }.distinctUntilChanged()
+
+    override fun sectionItems(sectionId: String): Flow<List<app.boophis.model.LibraryItem>> = when (sectionId) {
+        app.boophis.model.LocalSections.SHOWS -> shows()
+        else -> movies()
+    }
+
     // ---- watch state ----------------------------------------------------------------------
 
     private suspend fun pathOf(ref: MediaRef): String? = when (ref.kind) {

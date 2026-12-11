@@ -142,6 +142,54 @@ internal object SnapshotBuilder {
         )
     }
 
+    /**
+     * Assembles a snapshot from ready-made domain objects (remote sources). Show counts, seasons'
+     * counts and next-up are computed here; [seasons] only needs id/showId/number/title/poster.
+     * Shows without episodes are dropped, like the local index does.
+     */
+    fun assemble(movies: List<Movie>, shows: List<Show>, seasons: List<Season>, episodes: List<Episode>): Snapshot {
+        val byName = compareBy<LibraryItem, String>(String.CASE_INSENSITIVE_ORDER) { it.sortTitle }
+        val sortedMovies = movies.sortedWith(byName)
+        val epsByShow = episodes.groupBy { it.showId }
+        val seasonsByShow = seasons.groupBy { it.showId }
+        val details = HashMap<Long, ShowDetail>()
+        val episodesById = HashMap<Long, Episode>()
+        val outShows = ArrayList<Show>()
+        for (base in shows) {
+            val eps = (epsByShow[base.id] ?: continue)
+                .sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }, { it.id }))
+            if (eps.isEmpty()) continue
+            eps.forEach { episodesById[it.id] = it }
+            val rows = seasonsByShow[base.id].orEmpty().associateBy { it.number }
+            val showSeasons = eps.map { it.seasonNumber }.distinct().sorted().map { n ->
+                val inSeason = eps.filter { it.seasonNumber == n }
+                val row = rows[n]
+                Season(
+                    id = row?.id ?: -(base.id * 1000 + n), showId = base.id, number = n,
+                    title = row?.title ?: if (n == 0) "Specials" else "Season $n",
+                    poster = row?.poster ?: base.artwork.poster,
+                    episodeCount = inSeason.size, unwatchedCount = inSeason.count { !it.watch.watched },
+                )
+            }
+            val show = base.copy(
+                seasonCount = showSeasons.size, episodeCount = eps.size,
+                unwatchedCount = eps.count { !it.watch.watched },
+                addedAt = maxOf(base.addedAt, eps.maxOf { it.addedAt }),
+            )
+            outShows.add(show)
+            details[show.id] = ShowDetail(show, showSeasons, eps, NextUp.forShow(eps))
+        }
+        outShows.sortWith(byName)
+        return Snapshot(
+            movies = sortedMovies,
+            shows = outShows,
+            moviesById = sortedMovies.associateBy { it.id },
+            episodesById = episodesById,
+            showDetails = details,
+            home = home(sortedMovies, outShows, details, emptyMap()),
+        )
+    }
+
     private fun home(
         movies: List<Movie>,
         shows: List<Show>,

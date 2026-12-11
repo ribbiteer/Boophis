@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- "Make Boophis car-ready": reinstall itself via the stock installer, attributed to Play. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Jellyfin source only (core-library/jellyfin). The local library never uses the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Jellyfin: automatic syncs wait longer on mobile data (is the network metered?). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <queries>
         <!-- To find the system's own package installer for the car-ready reinstall. -->
@@ -27,6 +31,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.Boophis">
 
         <activity
@@ -51,7 +56,7 @@
         </provider>
 
         <!-- Android Auto: the legacy projection entry point (car-projection/, Google's AA SDK), declared
-             the way Fermata does. The Car App Library template service from car/ is not registered:
+             as a projection app. The Car App Library template service from car/ is not registered:
              it only gets scrolls without a position, so every swipe would start at the screen centre.
              Its code and the library stay in the APK (see ARCHITECTURE.md, Play Protect). -->
         <service android:name="app.boophis.car.BoophisCarAppService" tools:node="remove" />

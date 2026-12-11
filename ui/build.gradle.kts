@@ -33,6 +33,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.coil.compose)
+    // Artwork from a Jellyfin server (http/https URLs); local art stays file-based.
+    implementation(libs.coil.network.okhttp)
     implementation(libs.androidx.activity.compose)
     testImplementation(libs.junit)
 }

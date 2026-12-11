@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boophis — local video player. Copyright (C) 2026 ribbiteer and contributors.
 //
-// Scroll synthesis approach (centre anchor, DOWN + MOVE by negated distance + idle UP) follows
-// Fermata's MirrorServiceFS (GPL-3.0, Andrey Pavlenko, https://github.com/AndreyPavlenko/Fermata).
-// Written independently for Boophis; see NOTICE.md.
+// Scroll synthesis: centre anchor, DOWN + MOVE by negated distance + UP after an idle timeout.
 package app.boophis.car
 
 import android.graphics.PointF

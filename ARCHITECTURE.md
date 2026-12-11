@@ -28,7 +28,7 @@ on the Desktop Head Unit (DHU) and in a real car.
   Boophis from the steering-wheel keys, and the media card still shows playback.
 - `car/` also holds a Car App Library route: a navigation-category `CarAppService` drawing on the
   `NavigationTemplate` map surface, with scrolls turned into a centre-anchored DOWN / MOVE / UP
-  gesture (the idea comes from Fermata). It isn't registered in the manifest, because the host
+  gesture. It isn't registered in the manifest, because the host
   reports scrolls without a position, so every swipe would start at the centre of the screen.
 - That route and the Car App Library stay in the APK on purpose. A build without them was flagged by
   Play Protect's cloud scan ("This app may be harmful", generic malware) during the car-ready
@@ -77,6 +77,24 @@ The car-ready reinstall lives in `app/.../CarReadyInstaller.kt`:
   Media3's extractor cannot handle. `MkvFixingDataSource` presents a virtual file with `Tracks`
   moved into the padding before the first cluster. No offsets change and the file on disk is never
   touched.
+
+## Jellyfin source
+
+- Optional second library source. `LibrarySources` implements `MediaLibrary`/`WatchStateStore` by
+  delegating to the active source (local or Jellyfin), so every screen, the player and the car UI
+  are shared. Once a server is signed in, the phone and the car open on a source picker; car
+  connect still opens the last used source's in-progress title with Resume focused.
+- `core-library/jellyfin` is a small hand-written client (HttpURLConnection + org.json). One sync
+  pulls movies, series, seasons and episodes (about 6 s for ~8,400 items) and caches them on disk,
+  so the library opens instantly and stays browsable offline. Automatic syncs are skipped when the
+  last one is under 10 minutes old (a full pull is several MB, which matters on a phone hotspot).
+- Playback is direct play (`/Videos/{id}/stream?static=true`) through the same Media3 stack, with
+  the auth header on every request; external subtitles come from the item's media streams.
+- Progress is written to the server's user data as it plays. Writes that fail stay in a local
+  overlay and are retried before the next sync.
+- This is the only network use in the app. The local library never touches the network.
+- The DHU lists Boophis with a plain `adb install` too; only a real car enforces the Play-attributed
+  install (car-ready reinstall).
 
 ## Car UI budget
 

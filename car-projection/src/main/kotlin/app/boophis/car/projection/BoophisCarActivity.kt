@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boophis — local video player. Copyright (C) 2026 ribbiteer and contributors.
 //
-// Legacy Android Auto projection entry point, modelled on Fermata's MirrorService/MirrorActivity
-// (GPL-3.0, Andrey Pavlenko, https://github.com/AndreyPavlenko/Fermata) — but Boophis renders its
-// own UI on a private VirtualDisplay instead of mirroring the phone. See NOTICE.md.
+// Legacy Android Auto projection entry point. Boophis renders its own UI on a private
+// VirtualDisplay; it never mirrors the phone.
 package app.boophis.car.projection
 
 import android.os.Bundle
@@ -22,6 +21,13 @@ import com.google.android.apps.auto.sdk.CarActivityService
 /** Registered with CATEGORY_PROJECTION; Android Auto lists it in the car launcher. */
 class BoophisProjectionService : CarActivityService() {
     override fun getCarActivity(): Class<out CarActivity> = BoophisCarActivity::class.java
+
+    /**
+     * Day/night (headlights) arrives as a uiMode change. The SDK's default (0) makes Android Auto
+     * destroy and recreate the car activity for it, which ends the car session and pauses the video;
+     * the activity handles it in onConfigurationChanged instead (only the palette changes).
+     */
+    override fun getHandledConfigChanges(): Int = android.content.pm.ActivityInfo.CONFIG_UI_MODE
 }
 
 /**

@@ -29,8 +29,12 @@ class BoophisUiDeps(
     val carReady: CarReadyPrompt? = null,
     /** Phone-only "Add folder" chooser; null in car mode and in previews. */
     val folderPicker: FolderPicker? = null,
+    /** Library sources (local / Jellyfin); null in previews, which then show the local library only. */
+    val sources: SourceManager? = null,
+    /** Bytes streamed from the server this month (shown next to the Streaming data choice). */
+    val streamedThisMonth: kotlinx.coroutines.flow.StateFlow<Long>? = null,
 ) {
-    fun withFolderPicker(picker: FolderPicker?) = BoophisUiDeps(library, player, watch, appVersion, carReady, picker)
+    fun withFolderPicker(picker: FolderPicker?) = BoophisUiDeps(library, player, watch, appVersion, carReady, picker, sources, streamedThisMonth)
 }
 
 /** System folder chooser, implemented by the activity. */
@@ -61,6 +65,21 @@ internal class Actions(val deps: BoophisUiDeps, val nav: BoophisNavigator) {
     }
 
     fun rescan() = deps.library.rescan(ScanReason.MANUAL)
+
+    /** Picks a source from the picker and opens its Home on top of the picker. */
+    fun openSource(kind: SourceKind) {
+        deps.sources?.select(kind)
+        nav.open(Route.Home)
+    }
+
+    /** Back to the source picker (it is the root whenever Jellyfin is signed in). */
+    fun showSources() {
+        if (nav.backStack.size >= 2 && nav.backStack[nav.backStack.size - 2] == Route.Sources && nav.current == Route.Home) {
+            nav.back()
+        } else {
+            nav.replaceAll(Route.Sources)
+        }
+    }
 }
 
 @Composable
@@ -181,11 +200,14 @@ internal fun BoophisRootImpl(
                                 ProvideEntrance {
                                     when (br) {
                                         Route.Home -> HomeScreen(actions, mode)
-                                        is Route.Library -> LibraryScreen(br.kind, actions)
+                                        is Route.Library -> LibraryScreen(br, actions)
+                                        Route.Search -> SearchScreen(actions)
                                         is Route.MovieDetail -> MovieDetailScreen(br, actions, mode)
                                         is Route.ShowDetail -> ShowDetailScreen(br, actions, mode)
                                         Route.About -> AboutScreen(actions, deps.appVersion)
                                         Route.LibraryFolders -> LibraryFoldersScreen(actions)
+                                        Route.Sources -> SourcesScreen(actions, mode)
+                                        Route.JellyfinSignIn -> JellyfinSignInScreen(actions)
                                         Route.Player -> Unit
                                     }
                                 }

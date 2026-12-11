@@ -1,3 +1,21 @@
+Boophis is licensed under the GNU General Public License, version 3 or (at your option) any later
+version (the full text follows below), with this additional permission:
+
+Additional permission under GNU GPL version 3 section 7
+
+If you modify Boophis, or any covered work, by linking or combining it with the Google Android Auto
+SDK (the legacy projection library aauto.aar: com.google.android.apps.auto.sdk,
+com.google.android.gms.car), or a modified version of that library, containing parts covered by the
+terms of Google's license for that library, the licensors of Boophis grant you additional permission
+to convey the resulting work. Corresponding Source for a non-source form of such a combination need
+not include the source code of the Android Auto SDK.
+
+This permission covers only code whose copyright is held by the Boophis authors, not third-party
+components. If you modify Boophis, you may extend this permission to your version, but you are not
+obliged to; if you don't, delete this permission from your version.
+
+--------------------------------------------------------------------------------------------------
+
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
 

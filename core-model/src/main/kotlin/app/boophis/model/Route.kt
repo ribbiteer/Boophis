@@ -10,9 +10,16 @@ package app.boophis.model
 sealed interface Route {
     data object Home : Route
 
-    data class Library(val kind: Kind) : Route {
-        enum class Kind { MOVIES, SHOWS }
+    /**
+     * A full library grid. [sectionId] picks one library (a Jellyfin library, or a local section);
+     * null = every movie / every show of the active source. [title] overrides the header.
+     */
+    data class Library(val kind: Kind, val sectionId: String? = null, val title: String? = null) : Route {
+        enum class Kind { MOVIES, SHOWS, MIXED }
     }
+
+    /** Phone only: search titles in the active source. */
+    data object Search : Route
 
     /** [focusResume] = the primary Play/Resume button gets initial focus/emphasis. */
     data class MovieDetail(val movieId: Long, val focusResume: Boolean = false) : Route
@@ -28,6 +35,12 @@ sealed interface Route {
     data object Player : Route
 
     data object About : Route
+
+    /** Library source picker (root screen once a Jellyfin server is signed in). */
+    data object Sources : Route
+
+    /** Phone only: connect / sign in to a Jellyfin server. */
+    data object JellyfinSignIn : Route
 
     /** Phone only: the folders the library reads, with add / remove. The car never routes here. */
     data object LibraryFolders : Route

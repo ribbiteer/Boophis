@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Legacy Android Auto projection entry point. Links Google's proprietary Android Auto SDK
-// (libs/aauto.aar, not committed — see tools/fetch-aauto.sh). The app's Android Auto entry point.
+// (libs/aauto.aar, not committed — see tools/add-aauto.sh). The app's Android Auto entry point.
 plugins {
     alias(libs.plugins.android.library)
 }

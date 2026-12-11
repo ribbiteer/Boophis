@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.ribbiteer.boophis"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {
@@ -64,7 +64,7 @@ dependencies {
     implementation(project(":core-player"))
     implementation(project(":ui"))
     implementation(project(":car"))
-    // The Android Auto entry point. Needs Google's proprietary aauto.aar (tools/fetch-aauto.sh);
+    // The Android Auto entry point. Needs Google's proprietary aauto.aar (tools/add-aauto.sh);
     // without it the app builds and runs on the phone but has no car entry.
     if (rootProject.findProject(":car-projection") != null) {
         implementation(project(":car-projection"))

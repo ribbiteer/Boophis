@@ -58,6 +58,20 @@ data class LibraryFolder(
     val available: Boolean,
 )
 
+enum class SectionKind { MOVIES, SHOWS, MIXED }
+
+/**
+ * A library as the user knows it: the local index has "Movies" and "Shows"; a Jellyfin server has
+ * the user's own libraries ("Movies", "TV Shows", "Kids", ...). [artwork] is a 16:9 image or null.
+ */
+data class LibrarySection(
+    val id: String,
+    val name: String,
+    val kind: SectionKind,
+    val artwork: String? = null,
+    val itemCount: Int = 0,
+)
+
 /**
  * Read side of the library plus scan control. Implemented by core-library (Room-backed).
  * All flows re-emit whenever the index or watch state changes. All functions are main-safe.
@@ -120,6 +134,85 @@ interface MediaLibrary {
 
     /** The most recently played item that is still in progress (for Android Auto "open to Resume"). */
     suspend fun lastInProgress(): Playable?
+
+    /** Every episode (any order); used by search. */
+    fun episodes(): Flow<List<Episode>>
+
+    /** The libraries, in the server's order (local: Movies, then Shows; empty ones left out). */
+    fun sections(): Flow<List<LibrarySection>>
+
+    /** Movies and shows in one library, A–Z. */
+    fun sectionItems(sectionId: String): Flow<List<LibraryItem>>
+
+    /**
+     * A server-side conversion of [ref] that any phone can decode (H.264 + AAC over HLS) within
+     * [limit]. With [allowDirect], the server may answer [Transcode.Direct] when the original
+     * already fits (data saver); without it (decoder fallback) it always converts. Local sources
+     * have no server: [Transcode.None].
+     */
+    suspend fun transcode(ref: MediaRef, limit: StreamLimit = StreamLimit.FALLBACK, allowDirect: Boolean = false): Transcode = Transcode.None
+
+    /** Tells the server a [Transcode.Stream] is no longer needed, so it can stop converting. */
+    suspend fun stopTranscode(ref: MediaRef, stream: Transcode.Stream, positionMs: Long) {}
+
+    /** Saving server items on the phone; null for sources whose files already are on the phone. */
+    val downloads: Downloads? get() = null
+}
+
+/**
+ * Server items saved on the phone at full quality. A saved item plays from the phone (no data,
+ * works offline); progress still goes to the server when there's a connection.
+ */
+interface Downloads {
+    /** Every item with a download (queued, running, done or failed). Items not in the map have none. */
+    val states: StateFlow<Map<MediaRef, DownloadState>>
+
+    /** Queues [refs] (already saved or queued ones are skipped). Waits for Wi-Fi. */
+    fun download(refs: List<MediaRef>)
+
+    /** Cancels or deletes the downloads of [refs]. */
+    fun remove(refs: List<MediaRef>)
+}
+
+sealed interface DownloadState {
+    /** Waiting to start; [forWifi] when it's held back until the phone is on Wi-Fi. */
+    data class Queued(val forWifi: Boolean = false) : DownloadState
+
+    /** [fraction] of the file so far, null while the size is unknown. */
+    data class Running(val fraction: Float?) : DownloadState
+
+    data class Done(val sizeBytes: Long) : DownloadState
+
+    /** [message] is fit for the UI. */
+    data class Failed(val message: String) : DownloadState
+}
+
+/** Result of [MediaLibrary.transcode]. */
+sealed interface Transcode {
+    /** No server can convert this item (local files). */
+    data object None : Transcode
+
+    /** The original already fits the limit: play it as is. */
+    data object Direct : Transcode
+
+    /** The server won't or can't convert it; [message] is fit for the player's error screen. */
+    data class Refused(val message: String) : Transcode
+
+    /** An HLS stream to play instead; [playSessionId] identifies the server's conversion job. */
+    data class Stream(
+        val url: String,
+        val httpHeaders: Map<String, String>,
+        val playSessionId: String,
+    ) : Transcode {
+        // The URL carries the access token: never print it.
+        override fun toString() = "Transcode.Stream(session=$playSessionId)"
+    }
+}
+
+/** Local section ids, shared by the local library and the UI. */
+object LocalSections {
+    const val MOVIES = "local:movies"
+    const val SHOWS = "local:shows"
 }
 
 /** Write side for playback progress. Implemented by core-library. */
